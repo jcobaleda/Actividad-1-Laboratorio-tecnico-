@@ -1,0 +1,57 @@
+# Jenkins local para ejecutar el Jenkinsfile del proyecto.
+#
+# Jenkins habla con un daemon Docker-in-Docker (servicio "docker"), no con el
+# Docker del host. Ambos montan el volumen jenkins_home en la misma ruta, así
+# los "docker run -v $PWD:/app" del Jenkinsfile encuentran el workspace.
+#
+# También levanta SonarQube (análisis estático) en la misma red, accesible para
+# el pipeline como http://sonarqube:9000.
+#
+# Uso:  docker compose -f jenkins/docker-compose.yml up -d --build
+# UI:   Jenkins http://localhost:8080 · SonarQube http://localhost:9000 (admin/admin al inicio)
+#
+# Para desplegar en un clúster kind desde Jenkins, añadir el override:
+#   docker compose -f jenkins/docker-compose.yml -f jenkins/docker-compose.kind.yml up -d --build
+services:
+  docker:
+    image: docker:27-dind
+    privileged: true
+    environment:
+      DOCKER_TLS_CERTDIR: ""        # solo laboratorio: red interna sin TLS
+    command: ["--host=tcp://0.0.0.0:2375", "--host=unix:///var/run/docker.sock", "--tls=false"]
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - dind_data:/var/lib/docker
+
+  jenkins:
+    build: .
+    depends_on: [docker]
+    ports:
+      - "8080:8080"
+    environment:
+      DOCKER_HOST: tcp://docker:2375
+    volumes:
+      - jenkins_home:/var/jenkins_home
+
+  sonarqube:
+    image: sonarqube:community
+    ports:
+      - "9000:9000"
+    environment:
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"   # solo laboratorio (sin ajustar vm.max_map_count)
+    volumes:
+      - sonarqube_data:/opt/sonarqube/data
+      - sonarqube_extensions:/opt/sonarqube/extensions
+      - sonarqube_logs:/opt/sonarqube/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9000/api/system/status | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  jenkins_home:
+  dind_data:
+  sonarqube_data:
+  sonarqube_extensions:
+  sonarqube_logs:

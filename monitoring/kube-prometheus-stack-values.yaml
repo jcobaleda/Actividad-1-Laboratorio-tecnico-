@@ -1,0 +1,54 @@
+# Valores para el chart Helm "prometheus-community/kube-prometheus-stack".
+# Instala Prometheus, Alertmanager, Grafana, kube-state-metrics y node-exporter.
+#
+#   helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+#   helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
+#     -n monitoring --create-namespace -f monitoring/kube-prometheus-stack-values.yaml \
+#     --set grafana.adminPassword="$GRAFANA_ADMIN_PASSWORD"
+
+prometheus:
+  prometheusSpec:
+    # Descubrir ServiceMonitor/PrometheusRule de cualquier namespace sin exigir
+    # la etiqueta "release: monitoring" (así k8s/monitoring/ es independiente del release)
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    scrapeInterval: 15s
+    retention: 7d
+    resources:
+      requests: { cpu: 100m, memory: 400Mi }
+      limits: { memory: 1Gi }
+  service:
+    type: NodePort
+    nodePort: 30090
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+
+grafana:
+  # La contraseña se pasa con --set grafana.adminPassword=... (nunca en git)
+  adminUser: admin
+  service:
+    type: NodePort
+    nodePort: 30300
+  defaultDashboardsTimezone: browser
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard     # ConfigMaps con esta etiqueta se cargan como dashboards
+      searchNamespace: ALL
+      folderAnnotation: grafana_folder
+      provider:
+        foldersFromFilesStructure: true
+    alerts:
+      enabled: true
+      label: grafana_alert         # ConfigMaps con esta etiqueta se cargan como reglas de alerta
+      searchNamespace: ALL
+
+# Laboratorio local (kind / Docker Desktop): estos componentes no exponen métricas
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeEtcd: { enabled: false }
+kubeProxy: { enabled: false }

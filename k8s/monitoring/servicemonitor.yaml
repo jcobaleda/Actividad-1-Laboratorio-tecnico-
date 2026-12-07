@@ -1,0 +1,18 @@
+# Indica a Prometheus (Prometheus Operator) que recolecte /metrics de la app.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: devops-tasks-app
+  namespace: devops-lab
+  labels:
+    app: devops-tasks-app
+spec:
+  selector:
+    matchLabels:
+      app: devops-tasks-app
+  namespaceSelector:
+    matchNames: [devops-lab]
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

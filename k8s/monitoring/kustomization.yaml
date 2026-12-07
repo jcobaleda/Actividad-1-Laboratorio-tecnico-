@@ -1,0 +1,31 @@
+# Recursos de monitoreo de la app (requieren kube-prometheus-stack instalado).
+#   kubectl apply -k k8s/monitoring
+# Los ConfigMaps se generan desde los archivos de grafana/ para tener una única
+# fuente de verdad del dashboard y de las alertas.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - servicemonitor.yaml
+  - prometheusrule.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+  - name: grafana-dashboard-devops-tasks-app
+    namespace: monitoring
+    files:
+      - grafana/devops-tasks-app-dashboard.json
+    options:
+      labels:
+        grafana_dashboard: "1"
+      annotations:
+        grafana_folder: DevOps Lab
+  - name: grafana-alerts-devops-tasks-app
+    namespace: monitoring
+    files:
+      - grafana/devops-tasks-app-alerts.yaml
+    options:
+      labels:
+        grafana_alert: "1"

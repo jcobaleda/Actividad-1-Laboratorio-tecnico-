@@ -1,0 +1,11 @@
+# Clúster local de laboratorio:  kind create cluster --config k8s/kind-cluster.yaml
+# Publica en localhost los NodePort de la app, Grafana y Prometheus.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: devops-lab
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - { containerPort: 30080, hostPort: 30080 }   # devops-tasks-app
+      - { containerPort: 30300, hostPort: 30300 }   # Grafana
+      - { containerPort: 30090, hostPort: 30090 }   # Prometheus

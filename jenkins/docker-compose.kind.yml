@@ -1,0 +1,10 @@
+# Override opcional: conecta Jenkins a la red "kind" para que kubectl llegue al
+# API server del clúster creado con k8s/kind-cluster.yaml.
+# La credencial "kubeconfig" debe generarse con:  kind get kubeconfig --name devops-lab --internal
+services:
+  jenkins:
+    networks: [default, kind]
+
+networks:
+  kind:
+    external: true

@@ -1,0 +1,102 @@
+# Reglas de alerta gestionadas por Grafana (provisioning). El sidecar de Grafana
+# las carga desde el ConfigMap etiquetado con grafana_alert=1.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: devops-tasks-app
+    folder: DevOps Lab
+    interval: 1m
+    rules:
+      - uid: tasks-app-pods-not-ready
+        title: "Tasks App: menos de 2 pods listos"
+        condition: C
+        for: 2m
+        noDataState: Alerting
+        execErrState: Error
+        labels: { severity: warning, app: devops-tasks-app }
+        annotations:
+          summary: "Pods listos por debajo de las réplicas deseadas"
+          __dashboardUid__: devops-tasks-app
+          __panelId__: "1"
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              refId: A
+              expr: sum(kube_pod_status_ready{namespace="devops-lab", condition="true", pod=~"devops-tasks-app-.*"})
+              instant: true
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: lt, params: [2] } }]
+
+      - uid: tasks-app-high-memory
+        title: "Tasks App: memoria > 90 % del límite"
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning, app: devops-tasks-app }
+        annotations:
+          summary: "Un pod está cerca de ser OOMKilled"
+          __dashboardUid__: devops-tasks-app
+          __panelId__: "8"
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              refId: A
+              expr: |
+                max(container_memory_working_set_bytes{namespace="devops-lab", container="app"})
+                  / max(kube_pod_container_resource_limits{namespace="devops-lab", container="app", resource="memory"})
+              instant: true
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [0.9] } }]
+
+      - uid: tasks-app-error-rate
+        title: "Tasks App: tasa de error 5xx > 5 %"
+        condition: C
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning, app: devops-tasks-app }
+        annotations:
+          summary: "Más del 5 % de las respuestas son errores de servidor"
+          __dashboardUid__: devops-tasks-app
+          __panelId__: "4"
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              refId: A
+              expr: |
+                (sum(rate(http_requests_total{namespace="devops-lab", status=~"5.."}[5m])) or vector(0))
+                  / clamp_min(sum(rate(http_requests_total{namespace="devops-lab"}[5m])), 1e-9)
+              instant: true
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: reduce, expression: A, reducer: last }
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions: [{ evaluator: { type: gt, params: [0.05] } }]
