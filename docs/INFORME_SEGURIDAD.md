@@ -1,4 +1,4 @@
-# Informe de seguridad – DevOps Tasks App
+# Informe de seguridad – Actividad 1
 
 **Fase:** 2 – Integración de seguridad en el pipeline CI/CD
 **Herramientas:** SonarQube (SAST), Snyk (SCA + SAST + contenedor), npm audit, Trivy
@@ -13,9 +13,9 @@
 | **SonarQube** (Community, local) | Código fuente propio: bugs, vulnerabilidades, *security hotspots*, *code smells*, cobertura | Jenkins (stage 3a) y GitHub Actions (job `sonarqube`) | Quality Gate **PASSED**, pero **4 bugs** (fiabilidad **C**) | Quality Gate **PASSED**, **0 bugs**, todas las calificaciones en **A** |
 | **npm audit** | Dependencias npm contra la base de GitHub Advisory | GitHub Actions (step 6) | 0 vulnerabilidades en producción · 18 *moderate* en dependencias de desarrollo | Sin cambios (ver §3.2) |
 | **Snyk** | Dependencias (`snyk test`), código (`snyk code`), imagen (`snyk container`) | GitHub Actions (job `snyk`) y Jenkins (stages 3b y 5b) | Pendiente de ejecución con el token del autor (§3.3) | — |
-| **Trivy** | Imagen Docker final (SO Alpine + `node_modules`) | Jenkins (stage 5a) | Ver último build de Jenkins (§3.4) | — |
+| **Trivy** | Imagen Docker final (SO Alpine + `node_modules`) | Jenkins (stage 5a) | **49** vulnerabilidades (**1 CRITICAL**, 32 HIGH, 15 MEDIUM, 1 LOW), todas en el npm de la imagen base | **0** vulnerabilidades |
 
-Conclusión: el código propio no tiene vulnerabilidades ni *hotspots*; los únicos hallazgos de SonarQube eran defectos de fiabilidad y accesibilidad del frontend, ya corregidos. Las dependencias que llegan a la imagen de producción (Express y prom-client) no tienen vulnerabilidades conocidas.
+Conclusión: el código propio no tiene vulnerabilidades ni *hotspots*; los únicos hallazgos de SonarQube eran defectos de fiabilidad y accesibilidad del frontend, ya corregidos. Las dependencias de la app (Express y prom-client) no tienen vulnerabilidades conocidas. El hallazgo más grave lo dio Trivy: la imagen base `node:22-alpine` incluye el CLI de npm con dependencias vulnerables (una de ellas CRITICAL), que la app no necesita en producción. Se eliminó de la imagen final y el escaneo quedó en 0.
 
 ---
 
@@ -102,6 +102,12 @@ Hallazgos:
 | Code smells | 0 (A) | 0 (A) |
 | Cobertura | 96,3 % | 96,3 % |
 
+Evidencia en el servidor (gráfica de actividad del proyecto: bugs 4 → 0):
+
+![Resumen de SonarQube](img/sonarqube.png)
+
+![Actividad de SonarQube](img/sonarqube-activity.png)
+
 ### 3.2 npm audit – dependencias
 
 ```
@@ -126,9 +132,40 @@ Integración configurada en:
 
 ### 3.4 Trivy – imagen Docker
 
-El stage 5a genera `trivy-image.json` (HIGH y CRITICAL) en cada build y bloquea si hay CVEs CRITICAL con parche disponible. La imagen parte de `node:22-alpine` (superficie mínima) y se ejecuta como usuario sin privilegios.
+El stage 5a genera `trivy-image.json` (todas las severidades HIGH/CRITICAL) en cada build y **bloquea si hay CVEs CRITICAL con parche disponible** (`--ignore-unfixed --exit-code 1`).
 
-> **Pendiente para la entrega:** adjuntar el `trivy-image.json` del último build de Jenkins.
+**Escaneo 1 – imagen original** (`node:22-alpine`, Alpine 3.25.0):
+
+| Capa | CRITICAL | HIGH | MEDIUM | LOW |
+|---|---|---|---|---|
+| Sistema operativo (Alpine) | 0 | 0 | 0 | 0 |
+| Paquetes Node.js | **1** | **32** | 15 | 1 |
+
+Los 49 hallazgos estaban en `/usr/local/lib/node_modules/npm`, es decir, en el **CLI de npm que trae la imagen base**, no en las dependencias de la aplicación. Los más relevantes:
+
+| Severidad | CVE | Paquete (dependencia de npm) | Versión → corregida | Descripción |
+|---|---|---|---|---|
+| CRITICAL | CVE-2026-137199 | `cross-spawn` | 7.0.6 → 7.1.0 | Inyección de comandos al lanzar archivos *batch* |
+| HIGH (×17) | CVE-2026-140229 y otros | `tar` | 7.5.22 → 8.0.0 | Múltiples fallos en la extracción de archivos tar |
+| HIGH (×5) | CVE-2026-13149 y otros | `brace-expansion` | 2.0.2 → 2.1.6 | Denegación de servicio por patrones maliciosos |
+| HIGH | CVE-2026-69192 | `ip-address` | 10.1.0 → 10.3.1 | Parseo inconsistente de IPs (posible SSRF) |
+| HIGH | CVE-2026-48815 | `sigstore` | 3.1.0 → 4.1.1 | Acepta certificados no autorizados |
+| HIGH | CVE-2026-33671 | `picomatch` | 4.0.3 → 4.0.4 | ReDoS por patrones *extglob* |
+| HIGH | CVE-2026-9496 | `pacote` | 19.0.2 → 21.5.1 | Denegación de servicio |
+
+**Impacto:** con el gate activo, el CRITICAL de `cross-spawn` habría **bloqueado el despliegue** en Jenkins. Aunque la app nunca ejecuta npm en producción, el binario estaba en la imagen y cualquiera que obtuviera una shell en el contenedor lo tendría disponible. Además, cada CVE presente genera ruido en los escáneres y oculta problemas reales.
+
+**Corrección aplicada** en el [`Dockerfile`](../Dockerfile): la etapa final elimina `npm`, `npx` y `corepack`. Las dependencias ya se instalan en la etapa `deps` y el contenedor arranca con `node src/server.js`, así que no se pierde ninguna función.
+
+**Escaneo 2 – imagen corregida:**
+
+```
+devops-tasks-app:local (alpine 3.25.0)   → 0 vulnerabilidades
+Node.js (node-pkg)                       → 0 vulnerabilidades
+trivy --severity CRITICAL --ignore-unfixed --exit-code 1  → exit 0 (gate superado)
+```
+
+La imagen corregida se desplegó en el clúster con un *rolling update* sin cortes de servicio; el cambio de pods se ve en el dashboard de Grafana.
 
 ---
 
@@ -136,7 +173,7 @@ El stage 5a genera `trivy-image.json` (HIGH y CRITICAL) en cada build y bloquea 
 
 | Control | Implementación | Riesgo mitigado |
 |---|---|---|
-| Imagen mínima multi-stage | `node:22-alpine`, solo dependencias de producción | Menos paquetes = menos CVEs |
+| Imagen mínima multi-stage | `node:22-alpine`, solo dependencias de producción, sin npm/npx/corepack | Menos paquetes = menos CVEs (49 → 0 en Trivy) |
 | Usuario no root | `USER node` en Dockerfile; `runAsNonRoot: true`, `runAsUser: 1000` | Escalada si el proceso es comprometido |
 | Sin escalada de privilegios | `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]` | Uso de binarios setuid / capabilities del kernel |
 | Sistema de archivos de solo lectura | `readOnlyRootFilesystem: true` | Persistencia de malware o modificación del código en el pod |
@@ -158,6 +195,7 @@ El stage 5a genera `trivy-image.json` (HIGH y CRITICAL) en cada build y bloquea 
 | Media | Añadir **Helmet** al servidor Express (CSP, HSTS, `X-Content-Type-Options`, etc.) | Cabeceras de seguridad HTTP para el frontend |
 | Media | **NetworkPolicy** en `devops-lab` permitiendo solo tráfico de entrada al puerto 3000 y *scrape* desde `monitoring` | Segmentación de red dentro del clúster |
 | Media | Firmar las imágenes (cosign) y verificar la firma en el despliegue | Garantizar que solo se despliegan imágenes construidas por el pipeline |
-| Baja | Fijar la imagen base por *digest* y habilitar Dependabot/Renovate | Builds reproducibles y actualizaciones automáticas de dependencias |
+| Media | Fijar la imagen base por *digest* y habilitar Dependabot/Renovate | Builds reproducibles; la imagen base fue la mayor fuente de CVEs de este análisis |
+| Baja | Evaluar imágenes *distroless* (`gcr.io/distroless/nodejs22`) | Sin shell ni gestor de paquetes: superficie de ataque aún menor |
 | Baja | Proteger `/metrics` (solo accesible desde la red del clúster / NetworkPolicy) | Las métricas pueden revelar información de uso |
 | Baja | Habilitar autenticación y HTTPS en SonarQube/Jenkins fuera del laboratorio (DinD sin TLS y Sonar con H2 son solo para local) | Endurecer las herramientas del propio pipeline |

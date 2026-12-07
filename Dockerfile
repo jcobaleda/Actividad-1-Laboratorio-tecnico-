@@ -12,6 +12,12 @@ ENV NODE_ENV=production \
     APP_VERSION=${APP_VERSION}
 WORKDIR /app
 
+# La app se ejecuta con "node", no con npm. Se eliminan npm, npx y corepack de la
+# imagen base porque arrastran dependencias con CVEs (tar, cross-spawn, glob...)
+# que Trivy reporta como CRITICAL/HIGH aunque la app nunca las use.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src

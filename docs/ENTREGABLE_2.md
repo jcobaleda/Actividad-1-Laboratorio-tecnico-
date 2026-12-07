@@ -1,7 +1,7 @@
 # Documento técnico – Entregable 2
 ## Pipeline CI/CD con seguridad y monitoreo
 
-**Proyecto:** DevOps Tasks App
+**Proyecto:** Actividad 1
 **Fase:** 2 – Implementación: CI/CD + seguridad (SonarQube, Snyk) + monitoreo (Prometheus, Grafana) sobre Kubernetes
 **Repositorio:** https://github.com/jcobaleda/activada_3_laboratorio
 **Autor:** Jonathan Cobaleda Cabrera · **Fecha:** 06-12-2026
@@ -162,7 +162,7 @@ El `IMAGE_PLACEHOLDER` del Deployment lo sustituye Jenkins por el tag inmutable 
 
 La etiqueta `route` usa la ruta plantilla (`/api/tasks/:id`) en vez de la URL real, para no crear una serie temporal por cada id (cardinalidad controlada).
 
-### 5.2 Dashboard “DevOps Tasks App – Kubernetes”
+### 5.2 Dashboard “Actividad 1 – Kubernetes”
 
 Definido en [`devops-tasks-app-dashboard.json`](../k8s/monitoring/grafana/devops-tasks-app-dashboard.json) y cargado automáticamente en la carpeta *DevOps Lab*:
 
@@ -192,43 +192,54 @@ Definido en [`devops-tasks-app-dashboard.json`](../k8s/monitoring/grafana/devops
 
 ## 6. Evidencias
 
-> Las capturas marcadas con ⏳ se toman al ejecutar los pipelines con los tokens reales y deben guardarse en `docs/img/` con el nombre indicado.
+Evidencias tomadas el 06-12-2026 sobre el entorno local: clúster kind con la app y kube-prometheus-stack, y SonarQube Community en el docker-compose de Jenkins.
 
-### 6.1 Pipelines en ejecución
-| Evidencia | Captura |
+### 6.1 Seguridad
+
+**SonarQube:** el Quality Gate pasa; tras corregir los 4 bugs del primer análisis, todas las calificaciones quedan en A con un 96,3 % de cobertura.
+
+![SonarQube – resumen del proyecto](img/sonarqube.png)
+
+La gráfica de actividad muestra la evolución entre el análisis 1.0.0 (4 bugs) y el 1.1.0 (0 bugs):
+
+![SonarQube – actividad](img/sonarqube-activity.png)
+
+**Trivy sobre la imagen:**
+
+```
+Escaneo 1 (node:22-alpine original):  1 CRITICAL · 32 HIGH · 15 MEDIUM · 1 LOW  (todo en el npm de la imagen base)
+Escaneo 2 (npm eliminado de la imagen): 0 vulnerabilidades · gate CRITICAL superado
+npm audit --omit=dev:                   found 0 vulnerabilities
+```
+
+El detalle, con los CVE y las correcciones, está en el [informe de seguridad](INFORME_SEGURIDAD.md).
+
+### 6.2 Monitoreo
+
+**Dashboard de Grafana** con tráfico generado por `scripts/generate-traffic.sh`: 2 pods listos, 0 reinicios, ~21 req/s, 0 % de errores 5xx y una latencia p95 de 4,75 ms. CPU y memoria se muestran por pod frente a sus límites (línea discontinua). Hacia las 22:41 se ve el *rolling update* de la imagen corregida: los pods `7dff7cbd94-*` se reemplazan por `6bb95c577d-*` sin caída de tráfico.
+
+![Dashboard de Grafana](img/grafana-dashboard.png)
+
+**Prometheus** descubre los 2 pods de la app a través del ServiceMonitor (2/2 UP):
+
+![Prometheus – targets](img/prometheus-targets.png)
+
+**Alertas:** las 3 reglas propias de Grafana (*Provisioned*) y las 6 de Prometheus (`TasksApp*`) están en estado *Normal*:
+
+![Grafana – reglas de alerta](img/grafana-alerts.png)
+
+![Prometheus – alertas](img/prometheus-alerts.png)
+
+### 6.3 Pipelines en ejecución
+
+Estas capturas requieren los tokens personales del autor (Snyk, SonarCloud, Docker Hub) y deben tomarse al ejecutar los pipelines:
+
+| Evidencia | Archivo |
 |---|---|
-| GitHub Actions: los 5 jobs en verde (Build & Test ×2, SonarQube, Snyk, Docker) | ⏳ `docs/img/ci-fase2.png` |
+| GitHub Actions: jobs Build & Test ×2, SonarQube, Snyk y Docker en verde | ⏳ `docs/img/ci-fase2.png` |
 | Jenkins: Stage View con los stages 1–8 | ⏳ `docs/img/jenkins-fase2-stages.png` |
 | Jenkins: artefactos archivados (`snyk-*.json`, `trivy-image.json`) | ⏳ `docs/img/jenkins-fase2-artifacts.png` |
-
-### 6.2 Seguridad
-Resultados verificados en el entorno local (SonarQube Community 06-12-2026), detallados en el [informe de seguridad](INFORME_SEGURIDAD.md):
-
-```
-Análisis 1: QUALITY GATE PASSED · bugs 4 (C) · vulnerabilidades 0 · hotspots 0 · cobertura 96,3 %
-Análisis 2: QUALITY GATE PASSED · bugs 0 (A) · vulnerabilidades 0 · hotspots 0 · cobertura 96,3 %
-npm audit --omit=dev: found 0 vulnerabilities
-```
-
-| Evidencia | Captura |
-|---|---|
-| SonarQube: resumen del proyecto con Quality Gate | ⏳ `docs/img/sonarqube.png` |
-| Snyk: job de GitHub Actions / proyecto en app.snyk.io | ⏳ `docs/img/snyk.png` |
-
-### 6.3 Monitoreo
-Verificado sobre el clúster kind (2 pods de la app + kube-prometheus-stack) con tráfico generado por `scripts/generate-traffic.sh`:
-
-- Prometheus descubre los 2 pods (`up == 1`) a través del ServiceMonitor.
-- Se reciben métricas por ruta (`/api/tasks`, `/api/tasks/:id`, `/health`), CPU (~0,005 cores) y memoria (~17 MiB) por pod frente a un límite de 128 MiB.
-- Las 6 reglas de `PrometheusRule` y las 3 alertas de Grafana quedan cargadas.
-
-![Dashboard de Grafana con datos reales](img/grafana-dashboard-preview.jpg)
-
-| Evidencia | Captura |
-|---|---|
-| Dashboard completo tras ≥15 min de tráfico | ⏳ `docs/img/grafana-dashboard.png` |
-| Grafana → Alerting → Alert rules | ⏳ `docs/img/grafana-alerts.png` |
-| Prometheus → Status → Targets (`devops-tasks-app` UP) | ⏳ `docs/img/prometheus-targets.png` |
+| Snyk: proyecto en app.snyk.io | ⏳ `docs/img/snyk.png` |
 
 ---
 
@@ -244,6 +255,8 @@ Verificado sobre el clúster kind (2 pods de la app + kube-prometheus-stack) con
 - **Tiempo de recuperación (MTTR):** las alertas de pods no listos, reinicios y tasa de error avisan antes que los usuarios, y el tag inmutable permite volver a la versión anterior en segundos.
 - **Tasa de fallos en cambios:** los gates de calidad y seguridad filtran defectos antes del despliegue.
 - **Frecuencia de despliegue y *lead time*:** como la validación es automática y paralela (Sonar ∥ Snyk, Trivy ∥ Snyk Container), desplegar más seguido no exige más trabajo manual.
+
+**El escáner de imagen encontró lo que los demás no veían.** SonarQube y npm audit dieron la app por limpia, pero Trivy halló 49 vulnerabilidades, una de ellas CRITICAL, en el npm que trae la imagen base. Ninguna estaba en el código ni en las dependencias del proyecto. La solución fue de tres líneas en el Dockerfile y dejó el escaneo en 0. Es el argumento para combinar varias herramientas en capas distintas (código, dependencias, imagen): cada una cubre un punto ciego de las otras.
 
 **Costes y límites.** Los análisis añaden tiempo al pipeline (SonarQube ~30 s, Snyk ~20 s, Trivy ~30 s en local), mitigado con paralelismo. El entorno local completo (Jenkins, SonarQube, kind y el stack de monitoreo) pide bastante memoria y disco; durante este laboratorio el disco del equipo se llenó y Docker dejó de funcionar, lo que confirma que el monitoreo debe incluir también la infraestructura de las propias herramientas de CI/CD y no solo la aplicación. Para un equipo real, SonarCloud y Grafana Cloud reducirían esa carga operativa a cambio de depender de un proveedor.
 

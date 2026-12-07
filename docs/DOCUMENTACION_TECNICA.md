@@ -1,7 +1,7 @@
 # Documentación Técnica – Entregable 1
 ## Estructuración e implementación de pipelines CI/CD
 
-**Proyecto:** DevOps Tasks App
+**Proyecto:** Actividad 1
 **Fase:** 1 de 3 — Pipelines CI (GitHub Actions) y CD (Jenkins)
 **Repositorio:** `https://github.com/jcobaleda/activada_3_laboratorio`
 **Autor:** Jonathan Cobaleda Cabrera · **Fecha:** 28-11-2026

@@ -147,7 +147,7 @@ GRAFANA_ADMIN_PASSWORD='<elegir>' ./scripts/deploy-local.sh
 | Servicio | URL |
 |---|---|
 | App | http://localhost:30080 |
-| Grafana (dashboard *DevOps Lab → DevOps Tasks App – Kubernetes*) | http://localhost:30300 |
+| Grafana (dashboard *DevOps Lab → Actividad 1 – Kubernetes*) | http://localhost:30300 |
 | Prometheus | http://localhost:30090 |
 
 ---
