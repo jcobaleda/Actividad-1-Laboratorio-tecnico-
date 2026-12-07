@@ -1,0 +1,10 @@
+node_modules
+coverage
+.git
+.github
+docs
+tests
+k8s
+Jenkinsfile
+*.md
+.env*

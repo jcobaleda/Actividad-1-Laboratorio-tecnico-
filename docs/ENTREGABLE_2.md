@@ -3,10 +3,10 @@
 
 **Proyecto:** Actividad 1
 **Fase:** 2 – Implementación: CI/CD + seguridad (SonarQube, Snyk) + monitoreo (Prometheus, Grafana) sobre Kubernetes
-**Repositorio:** https://github.com/jcobaleda/activada_3_laboratorio
+**Repositorio:** https://github.com/jcobaleda/Actividad-1-Laboratorio-tecnico-
 **Autor:** Jonathan Cobaleda Cabrera · **Fecha:** 06-12-2026
 
-> La fase 1 (diseño de los pipelines, elección de tecnologías y arquitectura base) está documentada en [`DOCUMENTACION_TECNICA.md`](DOCUMENTACION_TECNICA.md). El detalle de los hallazgos de seguridad está en [`INFORME_SEGURIDAD.md`](INFORME_SEGURIDAD.md).
+> La fase 1 (diseño de los pipelines, elección de tecnologías y arquitectura base) está documentada en [`DOCUMENTACION_TECNICA.md`](DOCUMENTACION_TECNICA.md); sus evidencias se generaron en el repositorio de esa entrega, https://github.com/jcobaleda/activada_3_laboratorio. El detalle de los hallazgos de seguridad está en [`INFORME_SEGURIDAD.md`](INFORME_SEGURIDAD.md).
 
 ---
 
@@ -272,11 +272,10 @@ GRAFANA_ADMIN_PASSWORD='<elegir>' ./scripts/deploy-local.sh
 ./scripts/generate-traffic.sh            # tráfico de ejemplo durante 5 min
 #    App http://localhost:30080 · Grafana http://localhost:30300 · Prometheus http://localhost:30090
 
-# 2. Jenkins + SonarQube
-docker compose -f jenkins/docker-compose.yml -f jenkins/docker-compose.kind.yml up -d --build
-#    SonarQube http://localhost:9000 → cambiar contraseña de admin → My Account → Security → token
-#    Jenkins   http://localhost:8080 → credenciales: dockerhub-credentials, sonar-token, snyk-token,
-#              kubeconfig (archivo generado con: kind get kubeconfig --name devops-lab --internal)
+# 2. Jenkins + SonarQube configurados automáticamente (usuario, credenciales y job "actividad-1-cd")
+SONAR_ADMIN_PASSWORD='<admin de SonarQube>' DOCKERHUB_USER='<usuario>' DOCKERHUB_TOKEN='<token>' \
+  SNYK_TOKEN='<opcional>' ./scripts/prepare-jenkins.sh
+#    Jenkins http://localhost:8080 (admin / jenkins/secrets/admin-password) → actividad-1-cd → Build with Parameters
 
 # 3. GitHub Actions: Settings → Secrets and variables → Actions
 #    secrets: SNYK_TOKEN, SONAR_TOKEN · variables: SONAR_HOST_URL, SONAR_ORGANIZATION, SONAR_PROJECT_KEY

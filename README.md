@@ -1,6 +1,6 @@
-# Actividad 3: Laboratorio técnico
+# Actividad 1: Laboratorio técnico
 
-[![CI](https://github.com/jcobaleda/activada_3_laboratorio/actions/workflows/ci.yml/badge.svg)](https://github.com/jcobaleda/activada_3_laboratorio/actions/workflows/ci.yml)
+[![CI](https://github.com/jcobaleda/Actividad-1-Laboratorio-tecnico-/actions/workflows/ci.yml/badge.svg)](https://github.com/jcobaleda/Actividad-1-Laboratorio-tecnico-/actions/workflows/ci.yml)
 
 Aplicación web de gestión de tareas (Node.js + Express) usada como base del proyecto del módulo DevOps.
 
@@ -107,16 +107,18 @@ curl http://localhost:3000/health
 4. Ajustar `REPO_URL` en el `Jenkinsfile` y el parámetro `DOCKERHUB_USER`.
 5. *Build with Parameters*.
 
-Jenkins rápido en local:
+Jenkins en local, configurado automáticamente (usuario admin, credenciales `sonar-token` y `kubeconfig`, job `actividad-1-cd`):
 
 ```bash
-docker compose -f jenkins/docker-compose.yml up -d --build
+SONAR_ADMIN_PASSWORD='<contraseña de admin en SonarQube>' \
+DOCKERHUB_USER='<usuario>' DOCKERHUB_TOKEN='<access token>' \
+SNYK_TOKEN='<token, opcional>' \
+./scripts/prepare-jenkins.sh
 ```
-Levanta Jenkins en `http://localhost:8080` (con Docker CLI, kubectl y los plugins ya instalados) y SonarQube en `http://localhost:9000`. Jenkins usa un daemon Docker-in-Docker que comparte el volumen `jenkins_home` (así funcionan los `docker run -v $PWD:/app` del pipeline). La contraseña inicial se obtiene con:
 
-```bash
-docker compose -f jenkins/docker-compose.yml exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
-```
+Levanta Jenkins en `http://localhost:8080` (con Docker CLI, kubectl y los plugins ya instalados) y SonarQube en `http://localhost:9000`, conectados a la red del clúster kind. Los secretos se guardan en `jenkins/secrets/` (ignorado por git) y los carga [`jenkins/init.groovy.d/01-lab-setup.groovy`](jenkins/init.groovy.d/01-lab-setup.groovy) en cada arranque. La contraseña del usuario `admin` queda en `jenkins/secrets/admin-password`. Si no tienes token de Snyk, ejecuta el job con `RUN_SNYK=false`.
+
+Jenkins usa un daemon Docker-in-Docker que comparte el volumen `jenkins_home` (así funcionan los `docker run -v $PWD:/app` del pipeline).
 
 ---
 

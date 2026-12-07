@@ -20,3 +20,8 @@ USER jenkins
 
 COPY --chown=jenkins:jenkins plugins.txt /usr/share/jenkins/ref/plugins.txt
 RUN jenkins-plugin-cli --plugin-file /usr/share/jenkins/ref/plugins.txt
+
+# Configuración inicial automática: usuario admin, credenciales y job del pipeline.
+# El sufijo .override hace que se actualice en jenkins_home en cada arranque.
+COPY --chown=jenkins:jenkins init.groovy.d/01-lab-setup.groovy \
+     /usr/share/jenkins/ref/init.groovy.d/01-lab-setup.groovy.override

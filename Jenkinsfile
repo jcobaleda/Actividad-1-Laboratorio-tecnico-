@@ -7,7 +7,7 @@
 //   - Plugins: ver jenkins/plugins.txt
 //   - Credencial "dockerhub-credentials" (Username with password / access token)
 //   - Credencial "sonar-token"  (Secret text) – token de SonarQube
-//   - Credencial "snyk-token"   (Secret text) – token de app.snyk.io
+//   - Credencial "snyk-token"   (Secret text) – token de app.snyk.io (solo si RUN_SNYK = true)
 //   - Credencial "kubeconfig"   (Secret file) – solo si DEPLOY = true
 //   - Docker y kubectl disponibles en el agente
 
@@ -18,13 +18,14 @@ pipeline {
         string(name: 'DOCKERHUB_USER', defaultValue: 'jcobaleda', description: 'Usuario/organización en Docker Hub')
         string(name: 'BRANCH', defaultValue: 'main', description: 'Rama a desplegar')
         string(name: 'SONAR_HOST_URL', defaultValue: 'http://sonarqube:9000', description: 'URL de SonarQube vista desde el agente')
+        booleanParam(name: 'RUN_SNYK', defaultValue: true, description: 'Ejecutar los análisis de Snyk (requiere la credencial "snyk-token")')
         booleanParam(name: 'SECURITY_GATES', defaultValue: true, description: 'Bloquear si el Quality Gate falla o hay vulnerabilidades HIGH/CRITICAL')
         booleanParam(name: 'DEPLOY', defaultValue: false, description: 'Desplegar en Kubernetes tras publicar la imagen')
         string(name: 'K8S_NAMESPACE', defaultValue: 'devops-lab', description: 'Namespace destino')
     }
 
     environment {
-        REPO_URL   = 'https://github.com/jcobaleda/activada_3_laboratorio.git'
+        REPO_URL   = 'https://github.com/jcobaleda/Actividad-1-Laboratorio-tecnico-.git'
         IMAGE_NAME = "${params.DOCKERHUB_USER}/devops-tasks-app"
     }
 
@@ -80,6 +81,7 @@ pipeline {
                     }
                 }
                 stage('3b. SCA – Snyk dependencias') {
+                    when { expression { return params.RUN_SNYK } }
                     steps {
                         withCredentials([string(credentialsId: 'snyk-token', variable: 'SNYK_TOKEN')]) {
                             script {
@@ -135,6 +137,7 @@ pipeline {
                     }
                 }
                 stage('5b. Snyk Container') {
+                    when { expression { return params.RUN_SNYK } }
                     steps {
                         withCredentials([string(credentialsId: 'snyk-token', variable: 'SNYK_TOKEN')]) {
                             // Informativo: los gates de la imagen los aplica Trivy.

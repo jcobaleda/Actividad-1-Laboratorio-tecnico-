@@ -10,6 +10,8 @@
 # Uso:  docker compose -f jenkins/docker-compose.yml up -d --build
 # UI:   Jenkins http://localhost:8080 · SonarQube http://localhost:9000 (admin/admin al inicio)
 #
+# Configuración automática (usuario, credenciales y job):  ./scripts/prepare-jenkins.sh
+#
 # Para desplegar en un clúster kind desde Jenkins, añadir el override:
 #   docker compose -f jenkins/docker-compose.yml -f jenkins/docker-compose.kind.yml up -d --build
 services:
@@ -32,6 +34,9 @@ services:
       DOCKER_HOST: tcp://docker:2375
     volumes:
       - jenkins_home:/var/jenkins_home
+      # Secretos locales (fuera de git) que lee init.groovy.d/01-lab-setup.groovy
+      # para crear el usuario admin, las credenciales y el job. Ver scripts/prepare-jenkins.sh
+      - ./secrets:/run/lab-secrets:ro
 
   sonarqube:
     image: sonarqube:community
@@ -43,11 +48,6 @@ services:
       - sonarqube_data:/opt/sonarqube/data
       - sonarqube_extensions:/opt/sonarqube/extensions
       - sonarqube_logs:/opt/sonarqube/logs
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:9000/api/system/status | grep -q UP"]
-      interval: 15s
-      timeout: 5s
-      retries: 20
 
 volumes:
   jenkins_home:
