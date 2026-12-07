@@ -3,7 +3,7 @@
 
 **Proyecto:** Actividad 1
 **Fase:** 2 – Implementación: CI/CD + seguridad (SonarQube, Snyk) + monitoreo (Prometheus, Grafana) sobre Kubernetes
-**Repositorio:** https://github.com/jcobaleda/activada_3_laboratorio
+**Repositorio:** [https://github.com/jcobaleda/activada_3_laboratorio](https://github.com/jcobaleda/Actividad-1-Laboratorio-tecnico-)
 **Autor:** Jonathan Cobaleda Cabrera · **Fecha:** 06-12-2026
 
 > La fase 1 (diseño de los pipelines, elección de tecnologías y arquitectura base) está documentada en [`DOCUMENTACION_TECNICA.md`](DOCUMENTACION_TECNICA.md). El detalle de los hallazgos de seguridad está en [`INFORME_SEGURIDAD.md`](INFORME_SEGURIDAD.md).
