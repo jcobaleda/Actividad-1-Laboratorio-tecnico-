@@ -1,201 +1,230 @@
 # Informe de seguridad – Actividad 1
 
-**Fase:** 2 – Integración de seguridad en el pipeline CI/CD
-**Herramientas:** SonarQube (SAST), Snyk (SCA + SAST + contenedor), npm audit, Trivy
+**Fase:** 2 – Seguridad dentro del pipeline CI/CD
+**Herramientas:** SonarQube, Snyk, npm audit y Trivy
 **Fecha del análisis:** 06-12-2026
 
 ---
 
-## 1. Resumen ejecutivo
+## 1. En pocas palabras
 
-| Herramienta | Qué analiza | Dónde corre | Resultado inicial | Resultado final |
-|---|---|---|---|---|
-| **SonarQube** (Community, local) | Código fuente propio: bugs, vulnerabilidades, *security hotspots*, *code smells*, cobertura | Jenkins (stage 3a) y GitHub Actions (job `sonarqube`) | Quality Gate **PASSED**, pero **4 bugs** (fiabilidad **C**) | Quality Gate **PASSED**, **0 bugs**, todas las calificaciones en **A** |
-| **npm audit** | Dependencias npm contra la base de GitHub Advisory | GitHub Actions (step 6) | 0 vulnerabilidades en producción · 18 *moderate* en dependencias de desarrollo | Sin cambios (ver §3.2) |
-| **Snyk** | Dependencias (`snyk test`), código (`snyk code`), imagen (`snyk container`) | GitHub Actions (job `snyk`) y Jenkins (stages 3b y 5b) | Pendiente de ejecución con el token del autor (§3.3) | — |
-| **Trivy** | Imagen Docker final (SO Alpine + `node_modules`) | Jenkins (stage 5a) | **49** vulnerabilidades (**1 CRITICAL**, 32 HIGH, 15 MEDIUM, 1 LOW), todas en el npm de la imagen base | **0** vulnerabilidades |
+Revisamos la aplicación desde tres ángulos: **el código que escribimos**, **las librerías de terceros que usamos** y **la imagen Docker** con la que se despliega. Cada ángulo lo cubre una herramienta distinta, y cada una encontró algo que las otras no veían.
 
-Conclusión: el código propio no tiene vulnerabilidades ni *hotspots*; los únicos hallazgos de SonarQube eran defectos de fiabilidad y accesibilidad del frontend, ya corregidos. Las dependencias de la app (Express y prom-client) no tienen vulnerabilidades conocidas. El hallazgo más grave lo dio Trivy: la imagen base `node:22-alpine` incluye el CLI de npm con dependencias vulnerables (una de ellas CRITICAL), que la app no necesita en producción. Se eliminó de la imagen final y el escaneo quedó en 0.
+| Herramienta | ¿Qué revisa? | ¿Qué encontró al principio? | ¿Cómo quedó? |
+|---|---|---|---|
+| **SonarQube** | Nuestro código: errores de programación, fallos de seguridad y calidad en general | **4 errores** en la página web (calificación de fiabilidad **C**). Ningún fallo de seguridad | **0 errores**, calificación **A** en todo |
+| **npm audit** | Las librerías que instalamos con npm | Ningún problema en lo que llega a producción. 18 avisos de nivel medio en herramientas que solo se usan para las pruebas | Sin cambios: el riesgo es bajo y se explica en §3.2 |
+| **Snyk** | Librerías, código e imagen, con su propia base de datos de vulnerabilidades | Configurado en los dos pipelines; falta ejecutarlo con el token personal del autor | — |
+| **Trivy** | La imagen Docker completa: sistema operativo y todo lo que viene dentro | **49 vulnerabilidades**, una de ellas **crítica**. Ninguna estaba en nuestro código: todas venían de un programa (npm) incluido en la imagen base | **0 vulnerabilidades** |
+
+**Conclusión:** nuestro código y las librerías que usa la app están limpios. Los problemas reales eran dos:
+1. Algunos errores en la página web que podían hacer que un usuario perdiera lo que había escrito sin enterarse.
+2. Un programa que venía de serie en la imagen base, que la app no usa en producción y que traía vulnerabilidades conocidas.
+
+Los dos están corregidos y verificados con un segundo análisis.
+
+> **Algunas palabras que aparecen en el informe**
+> - **Vulnerabilidad (CVE):** un fallo de seguridad conocido y publicado, con un número que lo identifica (por ejemplo, CVE-2026-137199).
+> - **Severidad:** qué tan grave es. De menor a mayor: *LOW* (baja), *MEDIUM* (media), *HIGH* (alta) y *CRITICAL* (crítica).
+> - **Gate o "puerta de calidad":** una regla que **detiene el pipeline** si no se cumple, para que lo que tiene problemas no llegue a producción.
+> - **Dependencia:** una librería hecha por otras personas que nuestra app usa.
+> - **Imagen base:** la imagen Docker de partida (`node:22-alpine`) sobre la que se construye la de la app.
 
 ---
 
-## 2. Cómo se integran las herramientas en el pipeline
+## 2. Dónde entra cada herramienta en el pipeline
+
+La seguridad no es un paso aparte al final: está repartida a lo largo del camino que recorre cada cambio, desde que se sube a GitHub hasta que se despliega.
 
 ```mermaid
 flowchart LR
-    subgraph CI[GitHub Actions – ci.yml]
-      T[Build & Test<br/>lint + jest + npm audit] --> S1[SonarQube<br/>Quality Gate]
-      T --> K1[Snyk test / code<br/>SARIF → Code scanning]
-      T --> D1[docker build + smoke test]
+    subgraph CI[GitHub Actions: al subir un cambio]
+      T[Pruebas y<br/>npm audit] --> S1[SonarQube<br/>revisa el código]
+      T --> K1[Snyk<br/>revisa las librerías]
+      T --> D1[Construye la imagen<br/>y comprueba que arranca]
     end
-    subgraph CD[Jenkins – Jenkinsfile]
-      V[2. lint + tests + cobertura] --> P{{3. Seguridad del código}}
-      P --> S2[3a. SonarQube<br/>qualitygate.wait]
-      P --> K2[3b. Snyk dependencias<br/>gate HIGH/CRITICAL]
-      S2 & K2 --> B[4. docker build]
-      B --> I{{5. Escanear imagen}}
-      I --> TR[5a. Trivy<br/>gate CRITICAL con parche]
-      I --> K3[5b. Snyk Container]
-      TR & K3 --> PU[6. docker push] --> DE[7. kubectl apply] --> MO[8. ServiceMonitor + alertas]
+    subgraph CD[Jenkins: antes de publicar y desplegar]
+      V[Pruebas] --> S2[SonarQube]
+      V --> K2[Snyk]
+      S2 & K2 --> B[Construye la imagen]
+      B --> TR[Trivy<br/>revisa la imagen]
+      B --> K3[Snyk<br/>revisa la imagen]
+      TR & K3 --> PU[Publica en Docker Hub] --> DE[Despliega en Kubernetes] --> MO[Activa el monitoreo]
     end
-    CI -->|main en verde| CD
+    CI -->|todo en verde| CD
 ```
 
-**Gates (bloquean el pipeline):**
+**Las "puertas" que detienen el pipeline:**
 
-| Gate | Condición de fallo | Dónde |
+| Herramienta | El pipeline se detiene si… | Dónde se aplica |
 |---|---|---|
-| Quality Gate de SonarQube ("Sonar way") | Cobertura de código nuevo < 80 %, cualquier bug/vulnerabilidad nueva, hotspots sin revisar, duplicación > 3 % | CI + CD (`-Dsonar.qualitygate.wait=true`) |
-| Snyk | Vulnerabilidad **HIGH** o **CRITICAL** en dependencias | CI + CD (`--severity-threshold=high`) |
-| npm audit | Vulnerabilidad **HIGH** o superior en dependencias de producción | CI |
-| Trivy | CVE **CRITICAL** en la imagen con parche disponible (`--ignore-unfixed`) | CD |
-| Cobertura Jest | Cobertura de líneas < 80 % | CI + CD |
+| SonarQube | El código nuevo tiene errores o fallos de seguridad, quedan alertas sin revisar, las pruebas cubren menos del 80 % o hay más de un 3 % de código duplicado | GitHub Actions y Jenkins |
+| Snyk | Alguna librería tiene una vulnerabilidad alta o crítica | GitHub Actions y Jenkins |
+| npm audit | Alguna librería de producción tiene una vulnerabilidad alta o crítica | GitHub Actions |
+| Trivy | La imagen tiene una vulnerabilidad crítica **que ya tiene solución publicada** | Jenkins |
+| Pruebas (Jest) | Las pruebas cubren menos del 80 % del código | GitHub Actions y Jenkins |
 
-En Jenkins el parámetro `SECURITY_GATES=false` permite ejecutar los análisis en modo informativo (útil al incorporar una herramienta nueva sin frenar las entregas).
+**¿Por qué no detener el pipeline por cualquier aviso?** Porque un pipeline que falla por todo acaba ignorándose o desactivándose. Se frena solo ante lo grave y lo demás queda registrado en los reportes. Además, Jenkins tiene un interruptor (`SECURITY_GATES`) para probar una herramienta nueva "en modo observación" sin bloquear las entregas.
 
-Todos los reportes quedan como evidencia: `snyk-*.json` y `trivy-image.json` se archivan en cada build de Jenkins; en GitHub Actions se publican como artefacto `snyk-reports` y como alertas SARIF en *Security → Code scanning*.
+**Todo queda guardado como evidencia:** Jenkins archiva los reportes de Snyk y Trivy en cada ejecución, y GitHub los publica como descarga y en la pestaña *Security* del repositorio.
 
 ---
 
-## 3. Resultados
+## 3. Resultados de cada herramienta
 
-### 3.1 SonarQube – análisis estático (SAST)
+### 3.1 SonarQube: revisión del código
 
-Servidor: SonarQube Community (contenedor `sonarqube:community` de `jenkins/docker-compose.yml`). Perfil de calidad: *Sonar way* para JavaScript, HTML y CSS. Configuración en [`sonar-project.properties`](../sonar-project.properties).
+SonarQube lee el código sin ejecutarlo y busca errores típicos, fallos de seguridad y malas prácticas. Usamos sus reglas estándar ("Sonar way") para JavaScript, HTML y CSS. La configuración está en [`sonar-project.properties`](../sonar-project.properties).
 
-**Análisis 1 (código de la fase 1):**
+**Primer análisis (código tal como venía de la fase 1):**
 
-| Métrica | Valor |
+| Qué mide | Resultado |
 |---|---|
-| Quality Gate | ✅ PASSED |
-| Bugs | **4** (fiabilidad **C**) |
-| Vulnerabilidades | 0 (seguridad **A**) |
-| Security hotspots | 0 |
-| Code smells | 0 (mantenibilidad **A**) |
-| Cobertura | 96,3 % |
-| Duplicación | 0,0 % |
+| Puerta de calidad | ✅ Aprobada |
+| Errores (bugs) | **4** (calificación **C**) |
+| Fallos de seguridad | 0 (calificación **A**) |
+| Puntos sensibles a revisar | 0 |
+| Problemas de mantenibilidad | 0 (calificación **A**) |
+| Código cubierto por pruebas | 96,3 % |
+| Código duplicado | 0 % |
 | Líneas de código | 195 |
 
-Hallazgos:
+**Los 4 errores encontrados, todos en la página web:**
 
-| # | Severidad | Regla | Archivo:línea | Descripción | Riesgo |
-|---|---|---|---|---|---|
-| 1 | Major · Bug | `javascript:S9383` | `public/app.js:31` | Promesa de `load()` sin `await` ni `.catch` dentro de `api()` | Si la API falla, el error se pierde y la lista queda desactualizada sin aviso |
-| 2 | Major · Bug | `javascript:S9383` | `public/app.js:36` | Promesa de `api('POST', …)` sin manejar en el envío del formulario | El campo se vaciaba aunque la tarea no se hubiera creado (pérdida de datos para el usuario) |
-| 3 | Major · Bug | `javascript:S9383` | `public/app.js:40` | `load()` inicial sin manejar | *Unhandled promise rejection* en el navegador |
-| 4 | Major · Bug | `Web:InputWithoutLabelCheck` | `public/index.html:22` | `<input>` sin `<label>` asociado | Accesibilidad: lectores de pantalla no anuncian el campo |
+| # | Dónde | Qué pasaba | Por qué importa |
+|---|---|---|---|
+| 1 | `public/app.js`, línea 31 | Después de cada cambio, la página recargaba la lista sin comprobar si algo había fallado | Si el servidor fallaba, la lista quedaba desactualizada y nadie se enteraba |
+| 2 | `public/app.js`, línea 36 | Al crear una tarea, el campo de texto se vaciaba **antes** de saber si se había guardado | Si fallaba, el usuario perdía lo que había escrito sin ningún aviso |
+| 3 | `public/app.js`, línea 40 | La carga inicial de la lista no controlaba errores | El navegador mostraba errores sin manejar |
+| 4 | `public/index.html`, línea 22 | El campo de texto no tenía una etiqueta descriptiva | Las personas que usan lectores de pantalla no sabían para qué servía el campo |
 
-**Correcciones aplicadas:**
-- `api()` y `load()` comprueban `res.ok` y lanzan un error si la respuesta no es 2xx; todas las llamadas terminan en `.catch(report)`.
-- El campo de título solo se limpia cuando la tarea se creó correctamente.
-- Se añadió `<label for="title">` (visualmente oculto) y `aria-label` en las casillas y botones de cada tarea.
-- Además, de forma preventiva en el backend: `app.disable('x-powered-by')` (no revelar el framework, regla S5689) y límite de 10 kB en el cuerpo JSON (mitiga abuso de memoria).
+Ninguna prueba automática los había detectado, porque las pruebas cubren el servidor y no la página web. Por eso vale la pena tener una herramienta que revise todo el código.
 
-**Análisis 2 (tras las correcciones):**
+**Qué corregimos:**
+- La página ahora comprueba la respuesta del servidor en cada acción y, si algo falla, lo registra en vez de ignorarlo.
+- El campo de texto solo se vacía cuando la tarea se guardó de verdad.
+- Añadimos etiquetas descriptivas al campo, a las casillas y a los botones, para que funcionen con lectores de pantalla.
+- Aprovechamos para reforzar el servidor: ya no revela qué tecnología usa (una pista menos para un atacante) y rechaza peticiones de más de 10 kB (así nadie puede saturarlo enviando datos enormes).
 
-| Métrica | Antes | Después |
+**Segundo análisis (después de las correcciones):**
+
+| Qué mide | Antes | Después |
 |---|---|---|
-| Quality Gate | PASSED | ✅ PASSED |
-| Bugs | 4 (C) | **0 (A)** |
-| Vulnerabilidades | 0 (A) | 0 (A) |
-| Security hotspots | 0 | 0 |
-| Code smells | 0 (A) | 0 (A) |
-| Cobertura | 96,3 % | 96,3 % |
+| Puerta de calidad | Aprobada | ✅ Aprobada |
+| Errores (bugs) | 4 (C) | **0 (A)** |
+| Fallos de seguridad | 0 (A) | 0 (A) |
+| Puntos sensibles a revisar | 0 | 0 |
+| Problemas de mantenibilidad | 0 (A) | 0 (A) |
+| Código cubierto por pruebas | 96,3 % | 96,3 % |
 
-Evidencia en el servidor (gráfica de actividad del proyecto: bugs 4 → 0):
+Así lo muestra SonarQube. La gráfica de actividad refleja la bajada de 4 a 0 errores entre las versiones 1.0.0 y 1.1.0:
 
 ![Resumen de SonarQube](img/sonarqube.png)
 
 ![Actividad de SonarQube](img/sonarqube-activity.png)
 
-### 3.2 npm audit – dependencias
+### 3.2 npm audit: las librerías que usamos
+
+npm audit compara nuestras librerías con una base pública de vulnerabilidades conocidas.
 
 ```
-npm audit --omit=dev   →  found 0 vulnerabilities
-npm audit (todas)      →  18 moderate severity vulnerabilities
+Librerías de producción (las que usa la app)  →  0 vulnerabilidades
+Todas las librerías (incluidas las de pruebas) →  18 vulnerabilidades de nivel medio
 ```
 
-| Paquete | Severidad | Advisory | Origen | Llega a producción |
+| Librería | Gravedad | Problema | ¿De dónde viene? | ¿Llega a producción? |
 |---|---|---|---|---|
-| `minimatch` 7.0.0 – 11.0.7 | Moderate | GHSA-g3hv-75wg-m249 (DoS por expansión de patrones), GHSA-c859-jr93-m5j4 (`escape()` incorrecto) | Transitiva de `jest` → `glob` / `test-exclude` | ❌ No |
-| 17 paquetes de `jest` (`babel-jest`, `jest-snapshot`, `@jest/transform`…) | Moderate | Dependen de la versión vulnerable de `minimatch` | `devDependencies` | ❌ No |
+| `minimatch` | Media | Con un patrón de búsqueda malicioso se puede bloquear el programa | Es una pieza interna de Jest, la herramienta de pruebas | ❌ No |
+| 17 piezas de Jest | Media | Usan la versión afectada de `minimatch` | Herramientas de pruebas | ❌ No |
 
-**Análisis de riesgo:** estas librerías solo se usan para ejecutar las pruebas; el `Dockerfile` instala con `npm ci --omit=dev`, así que no están en la imagen ni en el clúster. Además, la vulnerabilidad requiere que un atacante controle los patrones *glob*, cosa que no ocurre en una ejecución de pruebas. `npm audit fix --force` propone **bajar** Jest a 30.4.2, un cambio que rompe compatibilidad, por lo que se decidió **aceptar el riesgo temporalmente** y actualizar cuando Jest publique una versión con `minimatch` corregido.
+**¿Es un riesgo real?** Muy bajo, por tres motivos:
+1. Estas librerías **solo se usan para ejecutar las pruebas**. La imagen de producción se construye sin ellas, así que no están en el servidor.
+2. Para aprovechar el fallo, alguien tendría que controlar los patrones que usan las pruebas, y eso no ocurre.
+3. La "solución automática" que propone npm es **volver a una versión anterior** de Jest, y eso rompería las pruebas.
 
-### 3.3 Snyk – dependencias, código y contenedor
+**Decisión:** aceptamos el riesgo por ahora y actualizaremos Jest cuando publique una versión corregida.
 
-Integración configurada en:
-- **GitHub Actions** (`ci.yml`, job `snyk`): `snyk test --all-projects --severity-threshold=high` (gate), `snyk test --dev` (reporte completo), `snyk code test` (SAST) y `snyk monitor` en `main` (vigilancia continua en app.snyk.io). Resultados en SARIF → pestaña *Security* del repositorio.
-- **Jenkins** (stages 3b y 5b): mismo gate sobre dependencias más `snyk container test` de la imagen construida, con reportes JSON archivados.
+### 3.3 Snyk: segunda opinión sobre librerías, código e imagen
 
-> **Pendiente para la entrega:** añadir el secreto `SNYK_TOKEN` en GitHub y la credencial `snyk-token` en Jenkins, ejecutar los pipelines y pegar aquí la captura del job `snyk` y del proyecto en app.snyk.io. Resultado esperado, coherente con npm audit: 0 vulnerabilidades en dependencias de producción; los *moderate* de `minimatch` en el reporte `--dev`.
+Snyk tiene su propia base de datos de vulnerabilidades, revisada por su equipo, y además sugiere a qué versión actualizar para resolver cada problema. Está configurado en los dos pipelines:
+- **GitHub Actions:** revisa las librerías (y detiene el pipeline si hay algo grave), revisa el código y publica los resultados en la pestaña *Security* del repositorio. En la rama `main`, además, deja el proyecto "en vigilancia" en snyk.io para avisar si aparece una vulnerabilidad nueva, aunque nadie haya tocado el código.
+- **Jenkins:** revisa las librerías antes de construir la imagen y la imagen ya construida. Guarda los reportes en cada ejecución.
 
-### 3.4 Trivy – imagen Docker
+> **Pendiente para la entrega:** añadir el token de Snyk en GitHub (`SNYK_TOKEN`) y en Jenkins (`snyk-token`), ejecutar los pipelines y pegar aquí las capturas. Por lo que mostró npm audit, se espera que no haya problemas en las librerías de producción y que aparezcan los mismos avisos medios de `minimatch` en las de pruebas.
 
-El stage 5a genera `trivy-image.json` (todas las severidades HIGH/CRITICAL) en cada build y **bloquea si hay CVEs CRITICAL con parche disponible** (`--ignore-unfixed --exit-code 1`).
+### 3.4 Trivy: revisión de la imagen Docker
 
-**Escaneo 1 – imagen original** (`node:22-alpine`, Alpine 3.25.0):
+Trivy revisa **todo lo que va dentro de la imagen**, no solo nuestro código. En Jenkins, el pipeline se detiene si encuentra una vulnerabilidad crítica que ya tenga solución publicada.
 
-| Capa | CRITICAL | HIGH | MEDIUM | LOW |
+**Primer análisis (imagen original, basada en `node:22-alpine`):**
+
+| Parte de la imagen | Críticas | Altas | Medias | Bajas |
 |---|---|---|---|---|
 | Sistema operativo (Alpine) | 0 | 0 | 0 | 0 |
-| Paquetes Node.js | **1** | **32** | 15 | 1 |
+| Programas de Node.js | **1** | **32** | 15 | 1 |
 
-Los 49 hallazgos estaban en `/usr/local/lib/node_modules/npm`, es decir, en el **CLI de npm que trae la imagen base**, no en las dependencias de la aplicación. Los más relevantes:
+**¿De dónde salían las 49 vulnerabilidades?** Ninguna era de nuestra app. Todas estaban en **npm**, el instalador de librerías de Node.js, que viene incluido en la imagen base. Lo necesitamos para *construir* la imagen, pero no para *ejecutar* la app. Las más importantes:
 
-| Severidad | CVE | Paquete (dependencia de npm) | Versión → corregida | Descripción |
-|---|---|---|---|---|
-| CRITICAL | CVE-2026-137199 | `cross-spawn` | 7.0.6 → 7.1.0 | Inyección de comandos al lanzar archivos *batch* |
-| HIGH (×17) | CVE-2026-140229 y otros | `tar` | 7.5.22 → 8.0.0 | Múltiples fallos en la extracción de archivos tar |
-| HIGH (×5) | CVE-2026-13149 y otros | `brace-expansion` | 2.0.2 → 2.1.6 | Denegación de servicio por patrones maliciosos |
-| HIGH | CVE-2026-69192 | `ip-address` | 10.1.0 → 10.3.1 | Parseo inconsistente de IPs (posible SSRF) |
-| HIGH | CVE-2026-48815 | `sigstore` | 3.1.0 → 4.1.1 | Acepta certificados no autorizados |
-| HIGH | CVE-2026-33671 | `picomatch` | 4.0.3 → 4.0.4 | ReDoS por patrones *extglob* |
-| HIGH | CVE-2026-9496 | `pacote` | 19.0.2 → 21.5.1 | Denegación de servicio |
+| Gravedad | Pieza afectada | Problema, en palabras simples | Versión con la corrección |
+|---|---|---|---|
+| **Crítica** | `cross-spawn` | Permite ejecutar comandos no autorizados al lanzar ciertos archivos | 7.1.0 |
+| Alta (17 casos) | `tar` | Fallos al descomprimir archivos que pueden aprovecharse con un archivo manipulado | 8.0.0 |
+| Alta (5 casos) | `brace-expansion` | Un texto preparado a propósito puede bloquear el programa | 2.1.6 |
+| Alta | `ip-address` | Interpreta mal algunas direcciones IP; podría usarse para engañar al servidor y que haga peticiones no deseadas | 10.3.1 |
+| Alta | `sigstore` | Acepta certificados que debería rechazar | 4.1.1 |
+| Alta | `picomatch` | Un patrón de búsqueda malicioso puede dejar el programa colgado | 4.0.4 |
+| Alta | `pacote` | Un dato manipulado puede bloquear el programa | 21.5.1 |
 
-**Impacto:** con el gate activo, el CRITICAL de `cross-spawn` habría **bloqueado el despliegue** en Jenkins. Aunque la app nunca ejecuta npm en producción, el binario estaba en la imagen y cualquiera que obtuviera una shell en el contenedor lo tendría disponible. Además, cada CVE presente genera ruido en los escáneres y oculta problemas reales.
+**¿Por qué importaba si la app no usa npm?**
+- Con la puerta de seguridad activa, la vulnerabilidad crítica **habría bloqueado el despliegue** en Jenkins.
+- Si alguien lograra entrar al contenedor, tendría a mano un programa con fallos conocidos.
+- Tener decenas de avisos "que no importan" esconde los que sí importan.
 
-**Corrección aplicada** en el [`Dockerfile`](../Dockerfile): la etapa final elimina `npm`, `npx` y `corepack`. Las dependencias ya se instalan en la etapa `deps` y el contenedor arranca con `node src/server.js`, así que no se pierde ninguna función.
+**Qué corregimos:** en el [`Dockerfile`](../Dockerfile), la imagen final ahora **borra npm** (y sus herramientas asociadas, npx y corepack). Las librerías de la app se instalan en un paso anterior de la construcción y la app arranca directamente con `node`, así que no se pierde nada.
 
-**Escaneo 2 – imagen corregida:**
+**Segundo análisis (imagen corregida):**
 
 ```
-devops-tasks-app:local (alpine 3.25.0)   → 0 vulnerabilidades
-Node.js (node-pkg)                       → 0 vulnerabilidades
-trivy --severity CRITICAL --ignore-unfixed --exit-code 1  → exit 0 (gate superado)
+Sistema operativo            → 0 vulnerabilidades
+Programas de Node.js         → 0 vulnerabilidades
+Puerta de seguridad (Trivy)  → superada
 ```
 
-La imagen corregida se desplegó en el clúster con un *rolling update* sin cortes de servicio; el cambio de pods se ve en el dashboard de Grafana.
+La nueva imagen se desplegó en Kubernetes **sin cortar el servicio**: los pods se reemplazaron uno a uno, y el cambio se ve en el dashboard de Grafana.
 
 ---
 
-## 4. Seguridad en la configuración (Docker y Kubernetes)
+## 4. Protecciones en Docker y Kubernetes
 
-| Control | Implementación | Riesgo mitigado |
+Además de revisar el código y la imagen, la forma en que se ejecuta la app limita el daño que podría hacer alguien que lograra atacarla:
+
+| Protección | Qué hicimos | De qué nos protege |
 |---|---|---|
-| Imagen mínima multi-stage | `node:22-alpine`, solo dependencias de producción, sin npm/npx/corepack | Menos paquetes = menos CVEs (49 → 0 en Trivy) |
-| Usuario no root | `USER node` en Dockerfile; `runAsNonRoot: true`, `runAsUser: 1000` | Escalada si el proceso es comprometido |
-| Sin escalada de privilegios | `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]` | Uso de binarios setuid / capabilities del kernel |
-| Sistema de archivos de solo lectura | `readOnlyRootFilesystem: true` | Persistencia de malware o modificación del código en el pod |
-| Perfil seccomp | `seccompProfile: RuntimeDefault` | Llamadas al sistema peligrosas |
-| Sin token de la API de K8s | `automountServiceAccountToken: false` | Movimiento lateral hacia el API server |
-| Límites de recursos | `requests`/`limits` de CPU y memoria | Un pod no puede agotar el nodo (DoS) |
-| Secretos fuera del repositorio | Credenciales de Jenkins, secretos de GitHub, `--set grafana.adminPassword` | Fuga de credenciales en git |
-| Tags inmutables | `<build>-<sha>` en cada imagen | Trazabilidad y *rollback* seguro |
+| Imagen mínima | Solo lo necesario para ejecutar la app, sin herramientas de desarrollo ni npm | Menos programas = menos fallos posibles (pasamos de 49 a 0) |
+| Sin permisos de administrador | La app se ejecuta con un usuario normal, nunca como *root* | Si alguien toma el control de la app, no puede manejar el sistema |
+| Sin forma de ganar permisos | Se bloquea cualquier intento de elevar privilegios y se quitan todos los permisos especiales del sistema | Que un atacante "escale" a más poder del que tiene la app |
+| Archivos de solo lectura | Dentro del contenedor no se puede modificar ni crear ningún archivo | Que alguien deje programas maliciosos o cambie el código |
+| Filtro de operaciones del sistema | Se usa el perfil de seguridad estándar de Kubernetes (seccomp) | Que se usen funciones del sistema peligrosas |
+| Sin acceso a Kubernetes | La app no recibe credenciales para hablar con el clúster | Que desde la app se ataque al resto del clúster |
+| Límites de CPU y memoria | Cada pod tiene un máximo de recursos | Que un pod descontrolado deje sin recursos al resto |
+| Contraseñas fuera del código | Las credenciales viven en Jenkins, en los secretos de GitHub o se pasan al instalar | Que una contraseña acabe publicada en el repositorio |
+| Versiones identificables | Cada imagen lleva el número de ejecución y el commit (por ejemplo, `12-a1b2c3d`) | Saber exactamente qué hay desplegado y volver atrás rápido si algo falla |
 
 ---
 
-## 5. Recomendaciones de mejora
+## 5. Recomendaciones
 
-| Prioridad | Recomendación | Motivo |
+Ordenadas de más a menos urgente:
+
+| Prioridad | Qué hacer | Por qué |
 |---|---|---|
-| Alta | Activar **protección de rama** en `main` exigiendo los checks `SAST – SonarQube` y `SCA – Snyk` | Hoy los gates fallan el pipeline, pero nada impide hacer *merge* si alguien lo fuerza |
-| Alta | Actualizar Jest cuando publique una versión con `minimatch` ≥ 11.0.8 (o usar `overrides` en `package.json` tras validar las pruebas) | Cerrar las 18 *moderate* de desarrollo |
-| Media | Añadir **escaneo de secretos** (Gitleaks o GitHub Secret Scanning + push protection) | Ninguna herramienta actual detecta tokens subidos por error |
-| Media | Añadir **Helmet** al servidor Express (CSP, HSTS, `X-Content-Type-Options`, etc.) | Cabeceras de seguridad HTTP para el frontend |
-| Media | **NetworkPolicy** en `devops-lab` permitiendo solo tráfico de entrada al puerto 3000 y *scrape* desde `monitoring` | Segmentación de red dentro del clúster |
-| Media | Firmar las imágenes (cosign) y verificar la firma en el despliegue | Garantizar que solo se despliegan imágenes construidas por el pipeline |
-| Media | Fijar la imagen base por *digest* y habilitar Dependabot/Renovate | Builds reproducibles; la imagen base fue la mayor fuente de CVEs de este análisis |
-| Baja | Evaluar imágenes *distroless* (`gcr.io/distroless/nodejs22`) | Sin shell ni gestor de paquetes: superficie de ataque aún menor |
-| Baja | Proteger `/metrics` (solo accesible desde la red del clúster / NetworkPolicy) | Las métricas pueden revelar información de uso |
-| Baja | Habilitar autenticación y HTTPS en SonarQube/Jenkins fuera del laboratorio (DinD sin TLS y Sonar con H2 son solo para local) | Endurecer las herramientas del propio pipeline |
+| Alta | **Proteger la rama `main`** para que no se pueda integrar un cambio si SonarQube o Snyk fallan | Hoy el pipeline avisa, pero alguien con permisos podría saltárselo |
+| Alta | **Actualizar Jest** cuando salga una versión que corrija `minimatch` | Eliminar los 18 avisos medios de las herramientas de prueba |
+| Media | **Detectar contraseñas subidas por error** (por ejemplo, con Gitleaks o la protección de secretos de GitHub) | Ninguna de las herramientas actuales busca contraseñas o tokens en el código |
+| Media | **Añadir cabeceras de seguridad** al servidor web (con la librería Helmet) | Le dicen al navegador cómo protegerse de ataques comunes, como la inyección de scripts |
+| Media | **Restringir el tráfico de red** dentro del clúster (NetworkPolicy) | Que solo los usuarios y Prometheus puedan hablar con la app |
+| Media | **Firmar las imágenes** y verificar la firma antes de desplegar | Asegurar que solo se despliega lo que construyó el pipeline |
+| Media | **Fijar la versión exacta de la imagen base** y activar actualizaciones automáticas (Dependabot o Renovate) | La imagen base fue la mayor fuente de problemas en este análisis |
+| Baja | **Probar imágenes "distroless"**, que no traen ni terminal ni instalador | Todavía menos cosas que un atacante podría aprovechar |
+| Baja | **Restringir quién puede ver `/metrics`** | Las métricas dan pistas sobre cómo se usa la app |
+| Baja | **Usar contraseñas fuertes y HTTPS en SonarQube y Jenkins** si salen del entorno local | En el laboratorio funcionan sin cifrar por simplicidad, pero eso no es aceptable en un entorno real |
