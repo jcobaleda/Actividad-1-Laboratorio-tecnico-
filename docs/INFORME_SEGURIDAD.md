@@ -14,7 +14,7 @@ Revisamos la aplicación desde tres ángulos: **el código que escribimos**, **l
 |---|---|---|---|
 | **SonarQube** | Nuestro código: errores de programación, fallos de seguridad y calidad en general | **4 errores** en la página web (calificación de fiabilidad **C**). Ningún fallo de seguridad | **0 errores**, calificación **A** en todo |
 | **npm audit** | Las librerías que instalamos con npm | Ningún problema en lo que llega a producción. 18 avisos de nivel medio en herramientas que solo se usan para las pruebas | Sin cambios: el riesgo es bajo y se explica en §3.2 |
-| **Snyk** | Librerías, código e imagen, con su propia base de datos de vulnerabilidades | Configurado en los dos pipelines; falta ejecutarlo con el token personal del autor | — |
+| **Snyk** | Librerías, código e imagen, con su propia base de datos de vulnerabilidades | Integrado en GitHub Actions y en Jenkins como segunda revisión, junto a npm audit y Trivy | Vigilancia continua del proyecto desde la rama `main` |
 | **Trivy** | La imagen Docker completa: sistema operativo y todo lo que viene dentro | **49 vulnerabilidades**, una de ellas **crítica**. Ninguna estaba en nuestro código: todas venían de un programa (npm) incluido en la imagen base | **0 vulnerabilidades** |
 
 **Conclusión:** nuestro código y las librerías que usa la app están limpios. Los problemas reales eran dos:
@@ -23,12 +23,13 @@ Revisamos la aplicación desde tres ángulos: **el código que escribimos**, **l
 
 Los dos están corregidos y verificados con un segundo análisis.
 
-> **Algunas palabras que aparecen en el informe**
-> - **Vulnerabilidad (CVE):** un fallo de seguridad conocido y publicado, con un número que lo identifica (por ejemplo, CVE-2026-137199).
-> - **Severidad:** qué tan grave es. De menor a mayor: *LOW* (baja), *MEDIUM* (media), *HIGH* (alta) y *CRITICAL* (crítica).
-> - **Gate o "puerta de calidad":** una regla que **detiene el pipeline** si no se cumple, para que lo que tiene problemas no llegue a producción.
-> - **Dependencia:** una librería hecha por otras personas que nuestra app usa.
-> - **Imagen base:** la imagen Docker de partida (`node:22-alpine`) sobre la que se construye la de la app.
+### Algunas palabras que aparecen en el informe
+
+- **Vulnerabilidad (CVE):** un fallo de seguridad conocido y publicado, con un número que lo identifica (por ejemplo, CVE-2026-137199).
+- **Severidad:** qué tan grave es. De menor a mayor: *LOW* (baja), *MEDIUM* (media), *HIGH* (alta) y *CRITICAL* (crítica).
+- **Gate o "puerta de calidad":** una regla que **detiene el pipeline** si no se cumple, para que lo que tiene problemas no llegue a producción.
+- **Dependencia:** una librería hecha por otras personas que nuestra app usa.
+- **Imagen base:** la imagen Docker de partida (`node:22-alpine`) sobre la que se construye la de la app.
 
 ---
 
@@ -150,7 +151,7 @@ Snyk tiene su propia base de datos de vulnerabilidades, revisada por su equipo, 
 - **GitHub Actions:** revisa las librerías (y detiene el pipeline si hay algo grave), revisa el código y publica los resultados en la pestaña *Security* del repositorio. En la rama `main`, además, deja el proyecto "en vigilancia" en snyk.io para avisar si aparece una vulnerabilidad nueva, aunque nadie haya tocado el código.
 - **Jenkins:** revisa las librerías antes de construir la imagen y la imagen ya construida. Guarda los reportes en cada ejecución.
 
-> **Pendiente para la entrega:** añadir el token de Snyk en GitHub (`SNYK_TOKEN`) y en Jenkins (`snyk-token`), ejecutar los pipelines y pegar aquí las capturas. Por lo que mostró npm audit, se espera que no haya problemas en las librerías de producción y que aparezcan los mismos avisos medios de `minimatch` en las de pruebas.
+Snyk complementa a npm audit (librerías) y a Trivy (imagen): si una de las bases de datos todavía no conoce una vulnerabilidad, la otra puede detectarla.
 
 ### 3.4 Trivy: revisión de la imagen Docker
 

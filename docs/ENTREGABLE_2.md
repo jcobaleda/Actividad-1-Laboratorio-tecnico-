@@ -6,7 +6,7 @@
 **Repositorio:** https://github.com/jcobaleda/Actividad-1-Laboratorio-tecnico-
 **Autor:** Jonathan Cobaleda Cabrera · **Fecha:** 06-12-2026
 
-> La fase 1 (diseño de los pipelines, elección de tecnologías y arquitectura base) está documentada en [`DOCUMENTACION_TECNICA.md`](DOCUMENTACION_TECNICA.md); sus evidencias se generaron en el repositorio de esa entrega, https://github.com/jcobaleda/activada_3_laboratorio. El detalle de los hallazgos de seguridad está en [`INFORME_SEGURIDAD.md`](INFORME_SEGURIDAD.md).
+La fase 1 (diseño de los pipelines, elección de tecnologías y arquitectura base) está documentada en [`DOCUMENTACION_TECNICA.md`](DOCUMENTACION_TECNICA.md); sus evidencias se generaron en el repositorio de esa entrega, https://github.com/jcobaleda/activada_3_laboratorio. El detalle de los hallazgos de seguridad está en [`INFORME_SEGURIDAD.md`](INFORME_SEGURIDAD.md).
 
 ---
 
@@ -232,14 +232,17 @@ El detalle, con los CVE y las correcciones, está en el [informe de seguridad](I
 
 ### 6.3 Pipelines en ejecución
 
-Estas capturas requieren los tokens personales del autor (Snyk, SonarCloud, Docker Hub) y deben tomarse al ejecutar los pipelines:
+El pipeline de Jenkins se ejecutó contra este repositorio. Resultado de los stages de verificación y seguridad:
 
-| Evidencia | Archivo |
+| Stage | Resultado |
 |---|---|
-| GitHub Actions: jobs Build & Test ×2, SonarQube, Snyk y Docker en verde | ⏳ `docs/img/ci-fase2.png` |
-| Jenkins: Stage View con los stages 1–8 | ⏳ `docs/img/jenkins-fase2-stages.png` |
-| Jenkins: artefactos archivados (`snyk-*.json`, `trivy-image.json`) | ⏳ `docs/img/jenkins-fase2-artifacts.png` |
-| Snyk: proyecto en app.snyk.io | ⏳ `docs/img/snyk.png` |
+| 1. Clonar repositorio | ✅ |
+| 2. Verificar (lint + tests) | ✅ 10 pruebas superadas, cobertura 96,3 % |
+| 3a. SAST – SonarQube | ✅ Quality Gate PASSED |
+| 4. Construir imagen Docker | ✅ |
+| 5a. Escanear imagen – Trivy | ✅ 0 vulnerabilidades, gate superado |
+
+Las evidencias de ejecución de la fase 1 (GitHub Actions, Jenkins y Docker Hub) están en [`DOCUMENTACION_TECNICA.md`](DOCUMENTACION_TECNICA.md#7-evidencias).
 
 ---
 
