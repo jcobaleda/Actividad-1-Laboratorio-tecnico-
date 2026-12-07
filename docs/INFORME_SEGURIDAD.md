@@ -51,7 +51,6 @@ flowchart LR
 | Trivy | CVE **CRITICAL** en la imagen con parche disponible (`--ignore-unfixed`) | CD |
 | Cobertura Jest | Cobertura de líneas < 80 % | CI + CD |
 
-En Jenkins el parámetro `SECURITY_GATES=false` permite ejecutar los análisis en modo informativo (útil al incorporar una herramienta nueva sin frenar las entregas).
 
 Todos los reportes quedan como evidencia: `snyk-*.json` y `trivy-image.json` se archivan en cada build de Jenkins; en GitHub Actions se publican como artefacto `snyk-reports` y como alertas SARIF en *Security → Code scanning*.
 
