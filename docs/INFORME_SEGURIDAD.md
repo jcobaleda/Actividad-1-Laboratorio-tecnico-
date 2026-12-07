@@ -6,7 +6,7 @@
 
 ---
 
-## 1. En pocas palabras
+## 1. Resumen Gerencial
 
 Revisamos la aplicación desde tres ángulos: **el código que escribimos**, **las librerías de terceros que usamos** y **la imagen Docker** con la que se despliega. Cada ángulo lo cubre una herramienta distinta, y cada una encontró algo que las otras no veían.
 
